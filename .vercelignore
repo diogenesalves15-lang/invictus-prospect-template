@@ -1,0 +1,9 @@
+*.py
+venv/
+prospects/
+lotes_v2/
+lotes/
+*.csv
+*.json
+!index.html
+!leads_final.json

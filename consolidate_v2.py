@@ -43,7 +43,7 @@ OUT = BASE / "leads_final.json"
 
 def consolidar_local() -> tuple[list, dict]:
     leads_by_id = {}
-    csv_path = BASE / "leads_bh_merged.csv"
+    csv_path = BASE / "leads_merged.csv"
     if csv_path.exists():
         with csv_path.open("r", encoding="utf-8-sig") as fh:
             for i, row in enumerate(csv.DictReader(fh), 1):
@@ -105,10 +105,16 @@ def consolidar_local() -> tuple[list, dict]:
 
         nome = base.get("nome", "")
         endereco = base.get("endereco", "")
-        cidade_match = re.search(r"-\s*([^,-]+)\s*-\s*MG", endereco)
-        cidade = cidade_match.group(1).strip() if cidade_match else "Belo Horizonte"
+        SP_CIDADES_REGEX = (
+            "São Paulo|Sao Paulo|Osasco|Guarulhos|Santo André|Santo Andre|"
+            "São Bernardo do Campo|Sao Bernardo do Campo|São Caetano do Sul|"
+            "Diadema|Mauá|Maua|Barueri|Carapicuíba|Carapicuiba|"
+            "Mogi das Cruzes|Taboão da Serra|Embu das Artes|Jandira|Cotia"
+        )
+        cidade_match = re.search(rf"([^,-]+)\s*-\s*SP", endereco)
+        cidade = cidade_match.group(1).strip().split(",")[-1].strip() if cidade_match else "São Paulo"
         bairro_match = re.search(
-            r",\s*([^-]+?)\s*-\s*(?:Belo Horizonte|Contagem|Betim|Nova Lima|Ibirité|Santa Luzia|Sabará)",
+            rf",\s*([^-]+?)\s*-\s*(?:{SP_CIDADES_REGEX})",
             endereco,
         )
         bairro = bairro_match.group(1).strip() if bairro_match else v2.get("bairro_atuacao", "")
