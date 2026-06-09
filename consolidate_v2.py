@@ -47,7 +47,7 @@ def consolidar_local() -> tuple[list, dict]:
     if csv_path.exists():
         with csv_path.open("r", encoding="utf-8-sig") as fh:
             for i, row in enumerate(csv.DictReader(fh), 1):
-                if i > 50:
+                if i > 100:
                     break
                 leads_by_id[i] = row
 
@@ -59,7 +59,7 @@ def consolidar_local() -> tuple[list, dict]:
                 cnpj_by_id[c["id"]] = c
 
     v2_by_id = {}
-    for i in range(1, 6):
+    for i in range(1, 11):
         p = BASE / "lotes_v2" / f"enriched_v2_{i}.json"
         if p.exists():
             with p.open("r", encoding="utf-8") as fh:
@@ -81,7 +81,7 @@ def consolidar_local() -> tuple[list, dict]:
                 anuncia_by_id[a["id"]] = a
 
     v1_by_id = {}
-    for i in range(1, 6):
+    for i in range(1, 11):
         p = BASE / "lotes" / f"enriched_{i}.json"
         if p.exists():
             with p.open("r", encoding="utf-8") as fh:
@@ -105,16 +105,17 @@ def consolidar_local() -> tuple[list, dict]:
 
         nome = base.get("nome", "")
         endereco = base.get("endereco", "")
-        SP_CIDADES_REGEX = (
-            "São Paulo|Sao Paulo|Osasco|Guarulhos|Santo André|Santo Andre|"
-            "São Bernardo do Campo|Sao Bernardo do Campo|São Caetano do Sul|"
-            "Diadema|Mauá|Maua|Barueri|Carapicuíba|Carapicuiba|"
-            "Mogi das Cruzes|Taboão da Serra|Embu das Artes|Jandira|Cotia"
+        PE_CIDADES_REGEX = (
+            "Recife|Olinda|Caruaru|Petrolina|Jaboatão dos Guararapes|Jaboatao dos Guararapes|"
+            "Paulista|Camaragibe|Garanhuns|Vitória de Santo Antão|Vitoria de Santo Antao|"
+            "Carpina|Cabo de Santo Agostinho|São Lourenço da Mata|Sao Lourenco da Mata|"
+            "Arcoverde|Serra Talhada|Salgueiro|Belo Jardim|Pesqueira|Gravatá|Gravata|"
+            "Limoeiro|Surubim|Bezerros|Ipojuca|Timbaúba|Timbauba|Nazaré da Mata"
         )
-        cidade_match = re.search(rf"([^,-]+)\s*-\s*SP", endereco)
-        cidade = cidade_match.group(1).strip().split(",")[-1].strip() if cidade_match else "São Paulo"
+        cidade_match = re.search(rf"([^,-]+)\s*-\s*PE", endereco)
+        cidade = cidade_match.group(1).strip().split(",")[-1].strip() if cidade_match else "Recife"
         bairro_match = re.search(
-            rf",\s*([^-]+?)\s*-\s*(?:{SP_CIDADES_REGEX})",
+            rf",\s*([^-]+?)\s*-\s*(?:{PE_CIDADES_REGEX})",
             endereco,
         )
         bairro = bairro_match.group(1).strip() if bairro_match else v2.get("bairro_atuacao", "")

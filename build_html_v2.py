@@ -71,8 +71,17 @@ def main() -> int:
     supabase_key = env.get("SUPABASE_ANON_KEY", "").strip()
     agencia = env.get("AGENCIA", "").strip()
     segmento = env.get("SEGMENTO", "geral").strip() or "geral"
+    cidade = env.get("CIDADE", "").strip()
 
     cloud_on = bool(supabase_url and supabase_key and agencia)
+
+    # Chave única de localStorage por rodada (evita conflito entre deploys)
+    import re as _re
+    slug = _re.sub(r"[^a-z0-9]+", "_", (agencia + "_" + segmento + "_" + cidade).lower()).strip("_")
+    from datetime import datetime as _dt
+    crm_ls_key = f"crm_{slug}_{_dt.now().strftime('%Y_%m')}"
+
+    agencia_inicial = agencia[0].upper() if agencia else "P"
 
     leads_json = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
@@ -81,7 +90,10 @@ def main() -> int:
     html = html.replace("__SUPABASE_URL__", supabase_url)
     html = html.replace("__SUPABASE_ANON_KEY__", supabase_key)
     html = html.replace("__AGENCIA__", agencia.replace("'", "\\'"))
+    html = html.replace("__AGENCIA_INICIAL__", agencia_inicial)
     html = html.replace("__SEGMENTO__", segmento.replace("'", "\\'"))
+    html = html.replace("__CIDADE__", cidade.replace("'", "\\'"))
+    html = html.replace("__CRM_LS_KEY__", crm_ls_key)
 
     OUT.write_text(html, encoding="utf-8")
     kb = OUT.stat().st_size / 1024
@@ -91,9 +103,10 @@ def main() -> int:
     print(f"Tamanho: {kb:.1f} KB")
     print(f"Leads embebidos: {leads_qtd}")
     print(f"Cloud mode: {'ativo (Supabase)' if cloud_on else 'desativado (localStorage)'}")
+    print(f"LS Key: {crm_ls_key}")
+    print(f"Agência: {agencia} | Segmento: {segmento} | Cidade: {cidade}")
     if cloud_on:
-        print(f"  Agência: {agencia}")
-        print(f"  Segmento: {segmento}")
+        print(f"  → Supabase ativo")
     return 0
 
 

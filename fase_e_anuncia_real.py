@@ -1,62 +1,55 @@
 #!/usr/bin/env python3
 """
-Fase E (CMD-3): valida anuncios REAIS via Playwright (nao WebFetch).
+Fase E: valida anuncios REAIS via Playwright.
 - Meta Ad Library (publica)
 - Google Ads Transparency Center (best-effort)
-
-Rate limit: delay entre requests pra evitar bloqueio. Rodar 1x, salva em cache.
+Output: anuncia_validado.json
 """
 import json, os, sys, io, re, time
+from pathlib import Path
 from urllib.parse import quote
 
 if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-BASE = r"G:\Meu Drive\Claude\workspace\entregas\leads-certificadoras-bh-2026-04-22"
-LEADS_JSON = os.path.join(BASE, "leads_final.json")
-OUT = os.path.join(BASE, "anuncia_validado.json")
+BASE = Path(__file__).parent
+LEADS_JSON = str(BASE / "leads_final.json")
+OUT = str(BASE / "anuncia_validado.json")
 
 from playwright.sync_api import sync_playwright
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"
 
+
 def clean_name_for_search(nome):
-    """Limpa nome pra busca melhor no Meta/Google Ads."""
-    # Tira sufixos comuns + caracteres especiais
-    name = re.sub(r'\s*[-—–|/]\s*.*$', '', nome)  # tira "- Centro - BH"
-    name = re.sub(r'\s*\(.*?\)', '', name)  # tira "(Matriz)"
-    name = re.sub(r'[!.]+$', '', name.strip())  # remove !! e .
+    name = re.sub(r'\s*[-—–|/]\s*.*$', '', nome)
+    name = re.sub(r'\s*\(.*?\)', '', name)
+    name = re.sub(r'[!.]+$', '', name.strip())
     return name.strip()
 
+
 def check_meta_ads(page, nome):
-    """Checa Meta Ad Library. Retorna dict com sim/nao/nao_verificado + count."""
     q = clean_name_for_search(nome)
     url = (f"https://www.facebook.com/ads/library/"
            f"?active_status=active&ad_type=all&country=BR&q={quote(q)}"
            f"&search_type=keyword_unordered&media_type=all")
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=25000)
-        page.wait_for_timeout(3500)  # deixa JS carregar
+        page.wait_for_timeout(3500)
         content = page.content()
-        # Sinais de "nenhum resultado"
-        if "0 resultados" in content or "nenhum anúncio" in content.lower() or "no ads found" in content.lower():
+        if "0 resultados" in content or "nenhum anuncio" in content.lower() or "no ads found" in content.lower():
             return {"status": "nao", "count": 0, "metodo": "texto_pagina"}
-        # Sinais de Cloudflare ou bloqueio
         if "Checking your browser" in content or "cf-challenge" in content.lower():
             return {"status": "nao_verificado", "count": 0, "metodo": "cloudflare"}
-        # Conta quantos cards de anuncio aparecem
-        # Meta Ad Library mostra cards em grid. Seletor pode mudar.
-        # Tenta tambem pegar texto "~ X resultados"
         m = re.search(r'~?\s*(\d+[\.\d]*)\s+resultad', content, re.IGNORECASE)
         if m:
             count = int(m.group(1).replace('.', '').replace(',', ''))
             if count > 0:
                 return {"status": "sim", "count": count, "metodo": "contador_pagina"}
             return {"status": "nao", "count": 0, "metodo": "contador_pagina"}
-        # Fallback: count de elementos tipo cards
         try:
             cards = page.locator('div[role="article"]').count()
-        except:
+        except Exception:
             cards = 0
         if cards > 0:
             return {"status": "sim", "count": cards, "metodo": "count_cards"}
@@ -64,28 +57,21 @@ def check_meta_ads(page, nome):
     except Exception as e:
         return {"status": "nao_verificado", "count": 0, "metodo": "erro", "erro": str(e)[:120]}
 
+
 def check_google_ads_transparency(page, nome):
-    """Google Ads Transparency Center. Se bloquear, retorna nao_verificado."""
     q = clean_name_for_search(nome)
-    url = f"https://adstransparency.google.com/?region=BR&domain=&authuser=0"  # homepage
-    # O GATC nao tem URL direta de busca na homepage. Vou buscar via input.
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=25000)
-        page.wait_for_timeout(2000)
-        # Tenta achar campo de busca e digitar
         search_url = f"https://adstransparency.google.com/advertiser?region=BR&domain=&q={quote(q)}"
         page.goto(search_url, wait_until="domcontentloaded", timeout=20000)
         page.wait_for_timeout(2500)
         content = page.content()
         if "Checking your browser" in content or "sorry" in content.lower()[:200]:
             return {"status": "nao_verificado", "metodo": "bloqueio"}
-        # Google mostra "No results" se nao achou
-        if "no results" in content.lower() or "sem resultados" in content.lower() or "nao encontramos" in content.lower():
+        if "no results" in content.lower() or "sem resultados" in content.lower():
             return {"status": "nao", "metodo": "texto"}
-        # Se mostra cards de anunciante, marca sim
         try:
             n = page.locator('a[href*="/advertiser/"]').count()
-        except:
+        except Exception:
             n = 0
         if n > 0:
             return {"status": "sim", "count": n, "metodo": "links_anunciantes"}
@@ -93,14 +79,14 @@ def check_google_ads_transparency(page, nome):
     except Exception as e:
         return {"status": "nao_verificado", "metodo": "erro", "erro": str(e)[:120]}
 
+
 def main():
     with open(LEADS_JSON, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     leads = data["leads"]
-    # CLI: python fase_e_anuncia_real.py 10 -> testa so 10 leads
     limit = int(sys.argv[1]) if len(sys.argv) > 1 else len(leads)
     leads = leads[:limit]
-    print(f"Validando anuncios REAIS de {len(leads)} leads via Playwright (modo {'TESTE' if limit < 50 else 'COMPLETO'})...\n")
+    print(f"Validando anuncios REAIS de {len(leads)} leads via Playwright...\n")
 
     results = []
     with sync_playwright() as p:
@@ -113,7 +99,6 @@ def main():
             locale="pt-BR",
             viewport={"width": 1366, "height": 900},
         )
-        # anti-detect basico
         context.add_init_script("""
             Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
             Object.defineProperty(navigator, 'languages', {get: () => ['pt-BR', 'pt', 'en-US']});
@@ -124,7 +109,7 @@ def main():
             nome = lead["nome"]
             print(f"  [{i:2d}/{len(leads)}] {nome[:55]:55s}", end=" ", flush=True)
             meta = check_meta_ads(page, nome)
-            time.sleep(2.0)  # anti-detect
+            time.sleep(2.0)
             goog = check_google_ads_transparency(page, nome)
             time.sleep(1.5)
             results.append({
@@ -146,17 +131,15 @@ def main():
     with open(OUT, "w", encoding="utf-8") as fh:
         json.dump(results, fh, ensure_ascii=False, indent=2)
 
-    # Stats
     n_meta_sim = sum(1 for r in results if r["anuncia_meta"] == "sim")
     n_meta_nao = sum(1 for r in results if r["anuncia_meta"] == "nao")
     n_meta_nv = sum(1 for r in results if r["anuncia_meta"] == "nao_verificado")
     n_goog_sim = sum(1 for r in results if r["anuncia_google"] == "sim")
-    n_goog_nao = sum(1 for r in results if r["anuncia_google"] == "nao")
-    n_goog_nv = sum(1 for r in results if r["anuncia_google"] == "nao_verificado")
     print(f"\n==========")
     print(f"META: sim={n_meta_sim} | nao={n_meta_nao} | nao_verificado={n_meta_nv}")
-    print(f"GOOGLE: sim={n_goog_sim} | nao={n_goog_nao} | nao_verificado={n_goog_nv}")
+    print(f"GOOGLE: sim={n_goog_sim}")
     print(f"Salvo: {OUT}")
+
 
 if __name__ == "__main__":
     main()

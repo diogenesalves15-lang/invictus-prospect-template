@@ -5,21 +5,23 @@ Puxa: razao social, socios (QSA), data abertura, capital social, porte, atividad
 Output: cnpj_enriquecidos.json
 """
 import json, os, sys, io, time, re
+from pathlib import Path
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-BASE = r"G:\Meu Drive\Claude\workspace\entregas\leads-certificadoras-bh-2026-04-22"
-IN = os.path.join(BASE, "cnpj_encontrados.json")
-OUT = os.path.join(BASE, "cnpj_enriquecidos.json")
+BASE = Path(__file__).parent
+IN = str(BASE / "cnpj_encontrados.json")
+OUT = str(BASE / "cnpj_enriquecidos.json")
 
 with open(IN, "r", encoding="utf-8") as fh:
     leads = json.load(fh)
 
 com_cnpj = [l for l in leads if l.get("cnpj")]
 print(f"CNPJs pra consultar BrasilAPI: {len(com_cnpj)}")
+
 
 def consultar_brasilapi(cnpj_obj):
     cnpj_limpo = re.sub(r"\D", "", cnpj_obj["cnpj"])
@@ -59,11 +61,11 @@ def consultar_brasilapi(cnpj_obj):
         return {"id": cnpj_obj["id"], "nome": cnpj_obj["nome"], "cnpj": cnpj_obj["cnpj"],
                 "brasilapi_ok": False, "erro": str(e)}
 
-print(f"Consultando BrasilAPI (5 threads, respeitando rate limit)...")
+
+print(f"Consultando BrasilAPI (3 threads, respeitando rate limit)...")
 results = []
 start = time.time()
 
-# Dedupe por CNPJ (alguns leads compartilham CNPJ)
 vistos = {}
 for c in com_cnpj:
     if c["cnpj"] not in vistos:
@@ -72,20 +74,18 @@ for c in com_cnpj:
 unicos = list(vistos.values())
 print(f"CNPJs unicos a consultar: {len(unicos)}")
 
-# Rate limit: 3 req/s max
 with ThreadPoolExecutor(max_workers=3) as ex:
     futures = {ex.submit(consultar_brasilapi, c): c for c in unicos}
     for fut in as_completed(futures):
         r = fut.result()
         results.append(r)
         if r.get("brasilapi_ok"):
-            socios = ", ".join([s["nome"] for s in r.get("qsa") or []][:2]) or "—"
-            print(f"  [OK] {r['nome'][:40]:40s} | {r.get('razao_social', '—')[:30]:30s} | socios: {socios}")
+            socios = ", ".join([s["nome"] for s in r.get("qsa") or []][:2]) or "nao informado"
+            print(f"  [OK] {r['nome'][:40]:40s} | {r.get('razao_social', '')[:30]:30s} | socios: {socios}")
         else:
             print(f"  [ER] {r['nome'][:40]:40s} | {r.get('erro')}")
         time.sleep(0.3)
 
-# Duplicar dados pra leads que compartilham CNPJ
 por_cnpj = {r["cnpj"]: r for r in results}
 todos_enriquecidos = []
 for lead in com_cnpj:

@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
 Fase A: Scraping de CNPJ dos sites dos 50 leads.
-Estrategia: GET site -> regex em rodape/about/contato pra \d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}.
+Estrategia: GET site -> regex em rodape/about/contato para \d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}.
 Fallback: tenta paginas /contato, /sobre, /politica-privacidade, /termos.
 Output: cnpj_encontrados.json
 """
 import csv, json, os, re, sys, io, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urljoin, urlparse
+from pathlib import Path
+from urllib.parse import urlparse
 import requests
 
 if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-BASE = r"G:\Meu Drive\Claude\workspace\entregas\leads-certificadoras-bh-2026-04-22"
-CSV_IN = os.path.join(BASE, "leads_bh_merged.csv")
-OUT = os.path.join(BASE, "cnpj_encontrados.json")
+BASE = Path(__file__).parent
+CSV_IN = str(BASE / "leads_merged.csv")
+OUT = str(BASE / "cnpj_encontrados.json")
 
 CNPJ_REGEX = re.compile(r"\b(\d{2})[\.\-]?(\d{3})[\.\-]?(\d{3})[\/\-]?(\d{4})[\-\.]?(\d{2})\b")
-# Paginas onde costuma ter CNPJ
 SUBPAGES = ["", "/contato", "/sobre", "/sobre-nos", "/quem-somos", "/politica-de-privacidade",
             "/politica-privacidade", "/termos", "/termos-de-uso", "/empresa"]
 
@@ -28,32 +28,35 @@ HEADERS = {
     "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
 }
 
+
 def normalize_cnpj(groups):
     return f"{groups[0]}.{groups[1]}.{groups[2]}/{groups[3]}-{groups[4]}"
+
 
 def get_site_root(url):
     if not url: return None
     try:
         p = urlparse(url if url.startswith("http") else "http://" + url)
         return f"{p.scheme}://{p.netloc}"
-    except:
+    except Exception:
         return None
+
 
 def find_cnpj_in_text(text):
     for m in CNPJ_REGEX.finditer(text):
         cnpj = normalize_cnpj(m.groups())
-        # valida minimamente (nao pode ser 00.000.000/0000-00)
         digits = re.sub(r"\D", "", cnpj)
         if len(set(digits)) > 1 and digits != "00000000000000":
             return cnpj
     return None
 
+
 def scrape_site(lead):
     site = (lead.get("site") or "").strip()
     root = get_site_root(site)
     if not root:
-        return {"id": lead["id"], "nome": lead["nome"], "site": site, "cnpj": None, "paginas_tentadas": [], "erro": "sem site"}
-
+        return {"id": lead["id"], "nome": lead["nome"], "site": site,
+                "cnpj": None, "paginas_tentadas": [], "erro": "sem site"}
     paginas = []
     for sub in SUBPAGES:
         url = root + sub
@@ -68,19 +71,19 @@ def scrape_site(lead):
                     "id": lead["id"], "nome": lead["nome"], "site": site,
                     "cnpj": cnpj, "pagina_origem": url, "paginas_tentadas": paginas,
                 }
-        except Exception as e:
+        except Exception:
             continue
+    return {"id": lead["id"], "nome": lead["nome"], "site": site,
+            "cnpj": None, "paginas_tentadas": paginas}
 
-    return {"id": lead["id"], "nome": lead["nome"], "site": site, "cnpj": None, "paginas_tentadas": paginas}
 
-# Carrega leads
 leads = []
 with open(CSV_IN, "r", encoding="utf-8-sig") as fh:
     reader = csv.DictReader(fh)
     for i, row in enumerate(reader, 1):
         row["id"] = i
         leads.append(row)
-leads = leads[:50]
+leads = leads[:100]
 
 print(f"Scrapeando CNPJ de {len(leads)} sites em paralelo (max 8 threads)...")
 results = []
@@ -91,7 +94,7 @@ with ThreadPoolExecutor(max_workers=8) as ex:
         r = fut.result()
         results.append(r)
         status = f"  [{r['id']:2d}] {r['nome'][:45]:45s} | "
-        status += f"CNPJ {r['cnpj']}" if r.get("cnpj") else "—"
+        status += f"CNPJ {r['cnpj']}" if r.get("cnpj") else "nao encontrado"
         print(status)
 
 elapsed = time.time() - start

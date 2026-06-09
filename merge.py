@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge + dedup dos CSVs do extrator para prospeccao Sao Paulo (Di Alves)."""
+"""Merge + dedup dos CSVs do extrator para prospeccao Pernambuco / Saude (Di Alves)."""
 import csv, glob, os, re, sys, io
 from pathlib import Path
 
@@ -54,7 +54,6 @@ print(f"Celular E site: {len(cel_e_site)}")
 BLACKLIST_TERMS = [
     "receita federal", "prefeitura", "governo",
     "imobiliaria", "imoveis", "imovel",
-    "hospital", "farmacia", "clinica",
     "cartorio", "tabelionato",
     "escola", "colegio", "faculdade", "universidade",
     "pet shop", "oficina", "borracharia",
@@ -62,24 +61,55 @@ BLACKLIST_TERMS = [
     "supermercado", "mercado", "padaria",
     "banco bradesco", "banco itau", "banco santander",
     "banco do brasil", "caixa economica",
+    "farmacia", "drogaria",
+    "laboratorio", "laboratório",
+    "hospital universitario", "hospital geral", "upa ",
+    "pronto socorro", "pronto-socorro",
+    "secretaria", "ministerio",
 ]
 
 NICHE_TERMS = [
-    "seguro", "seguros", "insurance", "broker",
-    "corretora", "corretor",
-    "previdencia",
-    "apolice", "sinistro", "seguradora",
-    "agencia de seguro",
+    # odonto
+    "odontol",      # odontologia, odontológica
+    "dental",
+    "dentist",      # dentista, dentistas
+    "ortodont",     # ortodontia
+    "implant",      # implantodontia
+    "buco",         # buco-maxilo
+    # médico / saúde
+    "medic",        # médico, medicina, clínica médica
+    "clinic",       # clínica
+    "consultorio",  # consultório
+    "consultório",
+    "saude",        # saúde
+    "saúde",
+    "cardiolog",    # cardiologia
+    "dermatolog",   # dermatologia
+    "pediatr",      # pediatria
+    "ginecolog",    # ginecologia
+    "neurolog",     # neurologia
+    "ortoped",      # ortopedia
+    "oftalmolog",   # oftalmologia
+    "psiquiatr",    # psiquiatria
+    "endocrinolog", # endocrinologia
 ]
 
-SP_DDDS = {"11", "12", "13", "14", "15", "16", "17", "18", "19"}
+PE_DDDS = {"81", "87"}
 
-SP_CIDADES = {
-    "SAO PAULO", "SÃO PAULO", "GUARULHOS", "OSASCO", "SANTO ANDRE",
-    "SANTO ANDRÉ", "SAO BERNARDO", "SÃO BERNARDO", "SAO CAETANO",
-    "SÃO CAETANO", "DIADEMA", "MOGI DAS CRUZES", "TABOAO DA SERRA",
-    "CARAPICUIBA", "ITAQUAQUECETUBA", "BARUERI", "JANDIRA",
-    "COTIA", "EMBU", "FERRAZ DE VASCONCELOS",
+PE_CIDADES = {
+    "RECIFE", "OLINDA", "CARUARU", "PETROLINA",
+    "JABOATAO", "JABOATÃO", "PAULISTA",
+    "CAMARAGIBE", "GARANHUNS",
+    "VITORIA DE SANTO ANTAO", "VITÓRIA DE SANTO ANTÃO",
+    "CARPINA", "CABO DE SANTO AGOSTINHO",
+    "SAO LOURENCO DA MATA", "SÃO LOURENÇO DA MATA",
+    "ARCOVERDE", "SERRA TALHADA", "SALGUEIRO",
+    "CAETES", "BELO JARDIM", "PESQUEIRA",
+    "CARUARU", "PERNAMBUCO", "IPOJUCA",
+    "NAZARE DA MATA", "NAZARÉ DA MATA",
+    "TIMBAUBA", "TIMBAUBÁ",
+    "LIMOEIRO", "SURUBIM", "BEZERROS",
+    "GRAVATÁ", "GRAVATA", "CABROBO", "CABROBÓ",
 }
 
 
@@ -91,12 +121,12 @@ def is_valid(row):
     for term in BLACKLIST_TERMS:
         if term in nome:
             return False
-    estado_ok = " SP" in endereco or "SAO PAULO" in endereco or "SÃO PAULO" in endereco
-    cidade_ok = any(c in endereco for c in SP_CIDADES)
+    estado_ok = " PE" in endereco or "PERNAMBUCO" in endereco
+    cidade_ok = any(c in endereco for c in PE_CIDADES)
     if not (estado_ok or cidade_ok):
         return False
     ddd_match = re.search(r"\((\d{2})\)", telefone)
-    if ddd_match and ddd_match.group(1) not in SP_DDDS:
+    if ddd_match and ddd_match.group(1) not in PE_DDDS:
         return False
     combined = nome + " " + cat
     return any(t in combined for t in NICHE_TERMS)
@@ -122,7 +152,7 @@ def rank_key(row):
 
 filtrados.sort(key=rank_key)
 
-TOP_N = 50
+TOP_N = 100
 selecionados = filtrados[:TOP_N]
 
 if selecionados:
